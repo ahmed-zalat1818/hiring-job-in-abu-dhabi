@@ -75,7 +75,7 @@ const BRAND_MARK = `<i aria-hidden="true">A</i>`;
 
 const USER_ICON = `<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 21c.8-3.8 3.8-5.8 7.5-5.8s6.7 2 7.5 5.8"/></svg>`;
 
-function layout({ title, user, body, extraHead = '', meta = {}, lang = 'ar', switchUrl = '' }) {
+function layout({ title, user, body, extraHead = '', meta = {}, lang = 'ar', switchUrl = '', hero = '' }) {
   const l = i18n.normLang(lang);
   const t = k => i18n.t(l, k);
   const desc = meta.description || t('meta_default');
@@ -139,6 +139,7 @@ ${canonical ? `<meta property="og:url" content="${esc(canonical)}"><link rel="ca
 <body><header class="top"><div class="wrap">
 <a class="brand" href="/" lang="en" dir="ltr">${BRAND_MARK}<span>ABU DHABI JOBS</span></a>
 <nav class="nav">${nav}</nav></div></header>
+${hero}
 <main class="wrap">${body}</main>
 <footer class="bottom"><div class="wrap foot">
 <div class="foot-col"><strong>${esc(t('site_name'))}</strong><p>${esc(t('footer_about'))}</p></div>
@@ -157,17 +158,15 @@ function adHtml(ad) {
 function jobCard(j, companyName, lang = 'ar') {
   const l = i18n.normLang(lang);
   const t = k => i18n.t(l, k);
-  const field = j.field ? i18n.fieldLabel(j.field, l) : '';
   const area = j.area ? i18n.areaLabel(j.area, l) : '';
-  const meta = [companyName || '', field].filter(Boolean).join(' • ');
   const thumb = j.image_url
     ? `<img class="job-thumb" src="${esc(j.image_url)}" alt="" loading="lazy">` : '';
   return `<article class="job${j.featured ? ' featured' : ''}">${thumb}<div>
     <div class="date">${esc(relDate(j.created_at, l))}${j.featured ? ` <span class="badge-featured">${esc(t('featured_badge'))}</span>` : ''}</div>
     <h3><a href="/jobs/${j.id}">${esc(j.title)}</a></h3>
-    ${meta ? `<div class="co">${esc(meta)}</div>` : ''}
+    ${companyName ? `<div class="co">${esc(companyName)}</div>` : ''}
     <div class="meta">${area ? `<span>${esc(area)}</span>` : ''}${j.salary ? `<span>${esc(j.salary)}</span>` : ''}<span>${esc(jobTypeLabel(j.job_type, l))}</span></div>
-  </div><a class="btn" href="/jobs/${j.id}">${esc(t('details_btn'))}</a></article>`;
+  </div><a class="btn" href="/jobs/${j.id}">${esc(t('apply_now'))}</a></article>`;
 }
 
 function input(label, name, value = '', type = 'text', req = false) {

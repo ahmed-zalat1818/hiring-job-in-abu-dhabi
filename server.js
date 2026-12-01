@@ -13,6 +13,7 @@ const bcrypt = require('bcryptjs');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const db = require('./db');
 const { matchScore } = require('./ats');
 const v = require('./views');
@@ -144,26 +145,31 @@ app.get('/', async (req, res) => {
   render(req, res, {
     title: t('home_title'), user,
     meta: seo({ description: t('home_meta'), path: '/' }),
-    body: `
-    <section class="hero"><h1>${v.esc(t('hero_title'))}</h1>
+    hero: `
+    <section class="hero"><div class="wrap"><h1>${v.esc(t('hero_title'))}</h1>
     <p>${v.esc(t('hero_sub'))}</p>
     <div class="stats">
       <div><b>${c.jobs}</b>${v.esc(t('stats_open_jobs'))}</div>
-      <div><b>${c.companies}</b>${v.esc(t('stats_companies'))}</div>
-      <div><b>${c.seekers}</b>${v.esc(t('stats_seekers'))}</div>
-      <div><b>${c.applications}</b>${v.esc(t('stats_applications'))}</div>
+      <div><b>16K+</b>${v.esc(t('stats_fb'))}</div>
+      <div><b>2.9K+</b>${v.esc(t('stats_ig'))}</div>
     </div>
     <form class="search" method="get" action="/jobs" role="search">
       <input type="search" name="q" placeholder="${v.esc(t('search_ph'))}" aria-label="${v.esc(t('search_aria'))}">
       <button class="btn" type="submit">${v.esc(t('search_btn'))}</button>
-    </form></section>
+    </form></div></section>`,
+    body: `
     ${v.adHtml(banner)}
-    <section class="section"><div class="head-row"><div><h2>${v.esc(t('home_cats_title'))}</h2><p class="sub">${v.esc(t('home_cats_sub'))}</p></div></div>
+    <section class="section" style="padding-top:8px"><div class="head-row"><div><h2>${v.esc(t('home_cats_title'))}</h2><p class="sub">${v.esc(t('home_cats_sub'))}</p></div></div>
     <div class="cats">${cats}</div></section>
     ${featured.length ? `<section class="section" style="padding-top:0"><div class="head-row"><div><h2>${v.esc(t('featured_title'))}</h2></div><a href="/jobs">${v.esc(t('view_all'))} ${lang === 'en' ? '→' : '←'}</a></div><div class="jobs">${featured.map(j => v.jobCard(j, nameOf(j.company_id), lang)).join('')}</div></section>` : ''}
     <section class="section" style="padding-top:0"><div class="head-row"><div><h2>${v.esc(t('latest_title'))}</h2></div><a href="/jobs">${v.esc(t('view_all'))} ${lang === 'en' ? '→' : '←'}</a></div>
     <div class="jobs">${latest.length ? latest.map(j => v.jobCard(j, nameOf(j.company_id), lang)).join('') : ''}</div>
     ${latest.length ? '' : `<div class="card empty-state"><p>${v.esc(t('empty_home'))}</p><p><a class="btn" href="/company/register">${v.esc(t('nav_register_company'))}</a></p></div>`}</section>
+    <section class="section" style="padding-top:0"><div class="follow-panel">
+      <h2>${v.esc(t('follow_title'))}</h2>
+      <p>${v.esc(t('follow_text'))}</p>
+      <div class="follow-actions"><a class="btn" href="#alerts">${v.esc(t('follow_cta'))}</a></div>
+    </div></section>
     <section class="card alert-box" id="alerts"><h2>${v.esc(t('alerts_title'))}</h2>
     <p>${v.esc(t('alerts_text'))}</p>
     ${alerted ? `<div class="notice">${v.esc(t('alerts_ok'))}</div>` : ''}
@@ -247,7 +253,7 @@ app.get('/jobs/:id', async (req, res) => {
   const companies = await db.listCompanies();
   const nameOf = id => (companies.find(x => x.id === Number(id)) || {}).name || '';
   const applyForm = user && user.role === 'seeker' ? `
-    <h2>${v.esc(t('apply_title'))}</h2>
+    <h2 id="apply">${v.esc(t('apply_title'))}</h2>
     <form class="card" method="post" action="/jobs/${job.id}/apply" enctype="multipart/form-data">
       ${cvs.length ? `<label>${v.esc(t('apply_choose_cv'))}<select name="cv_id"><option value="">${v.esc(t('apply_no_cv'))}</option>${cvs.map(c => `<option value="${c.id}">${v.esc(c.full_name)} — ${v.esc(c.title)}</option>`).join('')}</select></label>` : `<p>${v.esc(t('apply_no_cv_yet'))} <a href="/seeker/cvs/new">${v.esc(t('apply_create_cv'))}</a>.</p>`}
       <label>${v.esc(t('apply_upload'))}<input type="file" name="cv_file" accept=".pdf,image/*"></label>
@@ -257,7 +263,7 @@ app.get('/jobs/:id', async (req, res) => {
       <button class="btn" type="submit">${v.esc(t('apply_submit'))}</button>
     </form>
     <form method="post" action="/jobs/${job.id}/save" style="display:inline"><button class="btn btn-ghost" type="submit">${v.esc(t('save_job'))}</button></form>`
-    : `<p><a class="btn" href="/login">${v.esc(t('login_to_apply'))}</a></p>`;
+    : `<p id="apply"><a class="btn" href="/login">${v.esc(t('login_to_apply'))}</a></p>`;
   const companyCard = company ? `<div class="card company-card"><h3>${v.esc(t('about_company'))}</h3>
     <p><strong>${v.esc(company.name)}</strong></p>
     ${company.field ? `<p>${v.esc(t('company_field'))}: ${v.esc(i18n.fieldLabel(company.field, lang))}</p>` : ''}
@@ -297,6 +303,7 @@ app.get('/jobs/:id', async (req, res) => {
       <div><dt>${v.esc(t('salary_label'))}</dt><dd>${v.esc(job.salary || '—')}</dd></div>
       <div><dt>${v.esc(t('filter_jobtype'))}</dt><dd>${v.esc(v.jobTypeLabel(job.job_type, lang))}</dd></div>
       <div><dt>${v.esc(t('company_name'))}</dt><dd>${v.esc(company ? company.name : '')}</dd></div></dl>
+      <a class="btn" href="#apply">${v.esc(t('apply_now'))}</a>
       ${liUrl ? `<a class="btn btn-li" href="${v.esc(liUrl)}" target="_blank" rel="noopener">${v.esc(t('apply_linkedin'))}</a>` : ''}
       ${waUrl ? `<a class="btn btn-wa" href="${v.esc(waUrl)}" target="_blank" rel="noopener">${v.esc(t('apply_whatsapp'))}</a>` : ''}
       <button class="btn btn-ghost" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('${jobUrl(job)}').then(()=>{this.textContent='${v.esc(t('copied'))}';}).catch(()=>{prompt('${v.esc(t('copy_prompt'))}', '${jobUrl(job)}');})">${v.esc(t('copy_link'))}</button>
@@ -667,6 +674,25 @@ app.get('/company/dashboard', requireRole('company'), async (req, res) => {
   ` });
 });
 
+// Shared post-a-job fields (company form + admin form): title, category,
+// location, salary, job type, description, requirements, benefits,
+// keywords, job image upload, featured checkbox, submit button.
+function jobFormFields(t, lang) {
+  return `
+    ${v.input(t('job_title_label'), 'title', '', 'text', true)}
+    ${v.select(t('field_label'), 'field', v.fieldOptions(lang, t('not_specified')))}
+    ${v.select(t('area_label'), 'area', v.areaOptions(lang, t('not_specified')))}
+    ${v.select(t('filter_jobtype'), 'job_type', v.jobTypeOptions(lang))}
+    ${v.input(t('salary_label'), 'salary')}
+    ${v.textarea(t('description_label'), 'description')}
+    ${v.textarea(t('requirements_label'), 'requirements')}
+    ${v.textarea(t('benefits_label'), 'benefits')}
+    ${v.input(t('keywords_ph'), 'keywords')}
+    <label>${v.esc(t('job_image_label'))}<input type="file" name="job_image" accept="image/*"><span class="hint">${v.esc(t('job_image_hint'))}</span></label>
+    <label class="checkbox"><input type="checkbox" name="featured"> ${v.esc(t('featured_check'))}</label>
+    <button class="btn" type="submit">${v.esc(t('publish_btn'))}</button>`;
+}
+
 app.get('/company/jobs/new', requireRole('company'), async (req, res) => {
   const lang = langOf(req, res);
   const t = k => i18n.t(lang, k);
@@ -681,18 +707,7 @@ app.get('/company/jobs/new', requireRole('company'), async (req, res) => {
   ${gateMsg ? `<div class="notice">${v.esc(gateMsg)}</div><p>${v.esc(t('post_job_disabled_note'))} <a href="/pricing">${v.esc(t('pricing_title'))}</a></p>` : ''}
   <form class="card" method="post" action="/company/jobs" enctype="multipart/form-data">
     <fieldset ${approved ? '' : 'disabled'} style="border:0;padding:0;margin:0;display:grid;gap:18px">
-    ${v.input(t('job_title_label'), 'title', '', 'text', true)}
-    ${v.select(t('field_label'), 'field', v.fieldOptions(lang, t('not_specified')))}
-    ${v.select(t('area_label'), 'area', v.areaOptions(lang, t('not_specified')))}
-    ${v.select(t('filter_jobtype'), 'job_type', v.jobTypeOptions(lang))}
-    ${v.input(t('salary_label'), 'salary')}
-    ${v.textarea(t('description_label'), 'description')}
-    ${v.textarea(t('requirements_label'), 'requirements')}
-    ${v.textarea(t('benefits_label'), 'benefits')}
-    ${v.input(t('keywords_ph'), 'keywords')}
-    <label>${v.esc(t('job_image_label'))}<input type="file" name="job_image" accept="image/*"><span class="hint">${v.esc(t('job_image_hint'))}</span></label>
-    <label class="checkbox"><input type="checkbox" name="featured"> ${v.esc(t('featured_check'))}</label>
-    <button class="btn" type="submit">${v.esc(t('publish_btn'))}</button>
+    ${jobFormFields(t, lang)}
     </fieldset>
   </form>` });
 });
@@ -795,6 +810,7 @@ app.get('/admin', requireRole('admin'), async (req, res) => {
   const alerts = await db.listAlerts();
   render(req, res, { title: t('admin_title'), user: req.user, body: `
     <h1>${v.esc(t('admin_h1'))}</h1>
+    <p><a class="btn" href="/admin/jobs/new">+ ${v.esc(t('post_job_btn'))}</a></p>
     <div class="stats">
       <div class="stat"><b>${c.jobs}</b><span>${v.esc(t('stat_jobs'))}</span></div><div class="stat"><b>${c.applications}</b><span>${v.esc(t('stat_apps'))}</span></div>
       <div class="stat"><b>${c.companies}</b><span>${v.esc(t('stat_companies'))}</span></div><div class="stat"><b>${c.seekers}</b><span>${v.esc(t('stat_seekers'))}</span></div>
@@ -839,6 +855,57 @@ app.get('/admin', requireRole('admin'), async (req, res) => {
       return `<tr><td>${v.esc(j ? j.title : '')}</td><td>${v.esc(s ? s.name : '')}</td><td>${v.esc(i18n.appStatusLabel(a.status, lang))}</td></tr>`;
     })).then(x => x.join(''))}</table>
   ` });
+});
+
+// ---- admin: post a job as the platform company (v6) ----
+// The job is created under "Hiring Job in Abu Dhabi" (ahmed.zalat1818@gmail.com).
+// Looked up by email; created ONCE only when it does not exist yet — never
+// a duplicate. The system account is never signed into directly: its
+// password is a random value nobody knows.
+const PLATFORM_COMPANY_EMAIL = 'ahmed.zalat1818@gmail.com';
+async function ensurePlatformCompany() {
+  const user = await db.getUserByEmail(PLATFORM_COMPANY_EMAIL);
+  if (user && user.role === 'company') {
+    const existing = await db.getCompanyByUserId(user.id);
+    if (existing) return existing;
+  }
+  if (user) throw new Error('Platform email is registered under a different role');
+  const companyUser = await db.createUser({
+    name: 'Ahmed Zalat', email: PLATFORM_COMPANY_EMAIL,
+    password_hash: await hashPw(crypto.randomBytes(32).toString('hex')),
+    role: 'company', phone: '',
+  });
+  const company = await db.createCompany({
+    user_id: companyUser.id, name: 'Hiring Job in Abu Dhabi',
+    field: 'أخرى', area: 'أبوظبي المدينة', phone: '',
+  });
+  await db.updateCompanyStatus(company.id, 'approved');
+  await db.updateCompanyPlan(company.id, 'unlimited', '2026-12-31');
+  return { ...company, status: 'approved', plan: 'unlimited', plan_expires_at: '2026-12-31' };
+}
+
+app.get('/admin/jobs/new', requireRole('admin'), async (req, res) => {
+  const lang = langOf(req, res);
+  const t = k => i18n.t(lang, k);
+  render(req, res, { title: t('post_job_title'), user: req.user, body: `
+  <h1>${v.esc(t('post_job_h1'))}</h1>
+  <p>${v.esc(t('admin_post_job_note'))}</p>
+  <form class="card" method="post" action="/admin/jobs/new" enctype="multipart/form-data">
+    ${jobFormFields(t, lang)}
+  </form>` });
+});
+
+app.post('/admin/jobs/new', requireRole('admin'), jobImageUpload.single('job_image'), async (req, res) => {
+  const t = tOf(req, res);
+  let company;
+  try {
+    company = await ensurePlatformCompany();
+  } catch (e) {
+    return res.status(500).send(errPage(req, req.user, e.message || t('err_request')));
+  }
+  const imageUrl = req.file ? `/uploads/${req.file.filename}` : '';
+  const job = await db.createJob({ company_id: company.id, ...req.body, featured: req.body.featured === 'on', image_url: imageUrl });
+  res.redirect(`/jobs/${job.id}`);
 });
 
 app.get('/admin/ads', requireRole('admin'), async (req, res) => {
