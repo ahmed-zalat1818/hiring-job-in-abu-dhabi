@@ -21,8 +21,8 @@ if (usePg) {
 // ---- in-memory store (same row shapes as Postgres) ----
 const mem = {
   users: [], companies: [], jobs: [], applications: [], saved_jobs: [],
-  cvs: [], subscription_requests: [], ads: [],
-  seq: { users: 1, companies: 1, jobs: 1, applications: 1, saved_jobs: 1, cvs: 1, subscription_requests: 1, ads: 1 },
+  cvs: [], subscription_requests: [], ads: [], alerts: [],
+  seq: { users: 1, companies: 1, jobs: 1, applications: 1, saved_jobs: 1, cvs: 1, subscription_requests: 1, ads: 1, alerts: 1 },
 };
 function memInsert(table, row) {
   row.id = mem.seq[table]++;
@@ -127,7 +127,7 @@ async function updateCompanyPlan(id, plan, expiresAt) {
 }
 
 // ---- jobs ----
-async function listJobs({ q, field, area, job_type, status = 'open' } = {}) {
+async function listJobs({ q, field, area, job_type, status = 'open', sort = 'newest' } = {}) {
   if (usePg) {
     const cond = [], vals = [];
     if (status) { vals.push(status); cond.push(`status=$${vals.length}`); }
@@ -139,16 +139,23 @@ async function listJobs({ q, field, area, job_type, status = 'open' } = {}) {
       cond.push(`(title ILIKE $${vals.length} OR description ILIKE $${vals.length} OR field ILIKE $${vals.length})`);
     }
     const where = cond.length ? 'WHERE ' + cond.join(' AND ') : '';
-    const r = await pool.query(`SELECT * FROM jobs ${where} ORDER BY featured DESC, id DESC`, vals);
+    const order = sort === 'oldest'
+      ? 'ORDER BY created_at ASC, id ASC'
+      : 'ORDER BY featured DESC, created_at DESC, id DESC';
+    const r = await pool.query(`SELECT * FROM jobs ${where} ${order}`, vals);
     return r.rows;
   }
-  return mem.jobs.filter(j =>
+  const rows = mem.jobs.filter(j =>
     (!status || j.status === status) &&
     (!field || j.field === field) &&
     (!area || j.area === area) &&
     (!job_type || j.job_type === job_type) &&
     (!q || (j.title + ' ' + j.description + ' ' + j.field).includes(q))
-  ).sort((a, b) => (b.featured - a.featured) || (b.id - a.id));
+  );
+  if (sort === 'oldest') {
+    return rows.sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || (a.id - b.id));
+  }
+  return rows.sort((a, b) => (b.featured - a.featured) || (new Date(b.created_at) - new Date(a.created_at)) || (b.id - a.id));
 }
 async function getJobById(id) {
   if (usePg) {
@@ -160,12 +167,12 @@ async function getJobById(id) {
 async function createJob(j) {
   if (usePg) {
     const r = await pool.query(
-      `INSERT INTO jobs(company_id,title,field,area,job_type,salary,description,requirements,benefits,keywords)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [j.company_id, j.title, j.field, j.area, j.job_type, j.salary || '', j.description || '', j.requirements || '', j.benefits || '', j.keywords || '']);
+      `INSERT INTO jobs(company_id,title,field,area,job_type,salary,description,requirements,benefits,keywords,featured)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [j.company_id, j.title, j.field, j.area, j.job_type, j.salary || '', j.description || '', j.requirements || '', j.benefits || '', j.keywords || '', !!j.featured]);
     return r.rows[0];
   }
-  return memInsert('jobs', { ...j, featured: false, status: 'open' });
+  return memInsert('jobs', { ...j, featured: !!j.featured, status: 'open' });
 }
 async function updateJob(id, fields) {
   if (usePg) {
@@ -331,6 +338,34 @@ async function toggleAd(id) {
   return a;
 }
 
+// ---- job alerts (v3) ----
+// Subscribers only: no emails are sent yet. createAlert returns null on a
+// duplicate subscription (same email + field + area).
+async function createAlert(a) {
+  if (usePg) {
+    const r = await pool.query(
+      `INSERT INTO job_alerts(name,email,field,area) VALUES($1,$2,$3,$4)
+       ON CONFLICT (email, field, area) DO NOTHING RETURNING *`,
+      [a.name || '', (a.email || '').trim().toLowerCase(), a.field || '', a.area || '']);
+    return r.rows[0] || null;
+  }
+  const email = (a.email || '').trim().toLowerCase();
+  const dup = mem.alerts.find(x => x.email === email && (x.field || '') === (a.field || '') && (x.area || '') === (a.area || ''));
+  if (dup) return null;
+  return memInsert('alerts', { name: a.name || '', email, field: a.field || '', area: a.area || '' });
+}
+async function listAlerts() {
+  if (usePg) {
+    const r = await pool.query('SELECT * FROM job_alerts ORDER BY id DESC');
+    return r.rows;
+  }
+  return [...mem.alerts].reverse();
+}
+async function deleteAlert(id) {
+  if (usePg) { await pool.query('DELETE FROM job_alerts WHERE id=$1', [id]); return; }
+  mem.alerts = mem.alerts.filter(x => x.id !== Number(id));
+}
+
 async function counts() {
   if (usePg) {
     const q = async (sql) => (await pool.query(sql)).rows[0].n;
@@ -362,5 +397,6 @@ module.exports = {
   createCv, listCvs, getCvById, deleteCv,
   createSubscriptionRequest, listSubscriptionRequests, updateSubscriptionRequest,
   listAds, createAd, deleteAd, toggleAd,
+  createAlert, listAlerts, deleteAlert,
   counts,
 };
