@@ -1,6 +1,8 @@
 -- Hiring Job in Abu Dhabi — Postgres schema
 -- Run automatically on boot (CREATE TABLE IF NOT EXISTS) and/or manually:
 --   psql "$DATABASE_URL" -f schema.sql
+-- NOTE: column names must match db.js (jobs.status/featured, cvs.seeker_id,
+-- applications.cv_file/message, saved_jobs.seeker_id, ads.content/active).
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,
@@ -32,12 +34,16 @@ CREATE TABLE IF NOT EXISTS jobs (
   salary TEXT DEFAULT '',
   description TEXT DEFAULT '',
   requirements TEXT DEFAULT '',
+  benefits TEXT DEFAULT '',
+  keywords TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open',
+  featured BOOLEAN NOT NULL DEFAULT FALSE,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE TABLE IF NOT EXISTS cvs (
   id SERIAL PRIMARY KEY,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  seeker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   title TEXT NOT NULL DEFAULT '',
   full_name TEXT DEFAULT '',
   phone TEXT DEFAULT '',
@@ -56,17 +62,19 @@ CREATE TABLE IF NOT EXISTS applications (
   id SERIAL PRIMARY KEY,
   job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
   seeker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  cv_id INTEGER NOT NULL REFERENCES cvs(id) ON DELETE SET NULL,
+  cv_id INTEGER REFERENCES cvs(id) ON DELETE SET NULL,
+  cv_file TEXT DEFAULT '',
+  message TEXT DEFAULT '',
   cover_note TEXT DEFAULT '',
   status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','reviewed','accepted','rejected')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE TABLE IF NOT EXISTS saved_jobs (
   id SERIAL PRIMARY KEY,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  seeker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  UNIQUE (user_id, job_id)
+  UNIQUE (seeker_id, job_id)
 );
 CREATE TABLE IF NOT EXISTS subscription_requests (
   id SERIAL PRIMARY KEY,
@@ -79,9 +87,11 @@ CREATE TABLE IF NOT EXISTS ads (
   id SERIAL PRIMARY KEY,
   slot TEXT NOT NULL CHECK (slot IN ('hero','between','inside')),
   title TEXT NOT NULL DEFAULT '',
+  content TEXT DEFAULT '',
   body TEXT DEFAULT '',
   link TEXT DEFAULT '',
   image TEXT DEFAULT '',
+  active BOOLEAN NOT NULL DEFAULT TRUE,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
