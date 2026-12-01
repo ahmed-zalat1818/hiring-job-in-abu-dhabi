@@ -68,7 +68,11 @@ function jobJsonLd(job, companyName, baseUrl) {
 
 // ---- layout ----
 
-const LOGO_SVG = `<svg class="logo-mark" viewBox="0 0 48 48" width="40" height="40" aria-hidden="true"><rect x="2" y="2" width="44" height="44" rx="10" fill="#c9a227"/><path d="M14 20h20v13a2 2 0 0 1-2 2H16a2 2 0 0 1-2-2V20z" fill="#0a2540"/><path d="M19 20v-3a5 5 0 0 1 10 0v3" fill="none" stroke="#0a2540" stroke-width="2.6"/><path d="M14 26h20" stroke="#c9a227" stroke-width="2.4"/><rect x="22" y="27.5" width="4" height="4" rx="1" fill="#c9a227"/></svg>`;
+// English brand mark (v4): an original gold diamond monogram with a serif "A".
+// The wordmark is always English ("ABU DHABI JOBS") on every page, both languages.
+const LOGO_SVG = `<svg class="logo-mark" viewBox="0 0 48 48" width="44" height="44" aria-hidden="true"><path d="M24 2 46 24 24 46 2 24Z" fill="#081525" stroke="#d4af37" stroke-width="1.6"/><path d="M24 12 35 36h-5.2L24 21.5 18.2 36H13Z" fill="#e3c15d"/><path d="M20.4 29.5h7.2" stroke="#081525" stroke-width="2.4"/><rect x="22" y="39" width="4" height="4" transform="rotate(45 24 41)" fill="#d4af37"/></svg>`;
+
+const USER_ICON = `<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 21c.8-3.8 3.8-5.8 7.5-5.8s6.7 2 7.5 5.8"/></svg>`;
 
 function layout({ title, user, body, extraHead = '', meta = {}, lang = 'ar', switchUrl = '' }) {
   const l = i18n.normLang(lang);
@@ -78,23 +82,36 @@ function layout({ title, user, body, extraHead = '', meta = {}, lang = 'ar', swi
   const ogType = meta.ogType || 'website';
   const pageTitle = `${title} | ${t('site_name')}`;
   const roleLabel = user ? (user.role === 'seeker' ? t('role_seeker') : user.role === 'company' ? t('role_company') : t('role_admin')) : '';
-  const otherLang = l === 'ar' ? 'en' : 'ar';
   const switchLabel = l === 'ar' ? t('lang_switch_to_en') : t('lang_switch_to_ar');
-  const nav = user
-    ? `<a href="/">${t('nav_home')}</a>
+  // ONE account button in the header: a <details> dropdown with every
+  // account link (logged out: all 5 sign-in/register links; logged in:
+  // the right dashboard for the role + sign out). Main nav keeps only
+  // Home / Jobs / Pricing + language toggle + this button.
+  const accountMenu = user
+    ? `<details class="account-menu"><summary class="account-btn">${USER_ICON}<span>${esc(user.name)}</span><span class="caret" aria-hidden="true">▾</span></summary>
+       <div class="account-panel">
+         <div class="account-head"><strong>${esc(user.name)}</strong><span>${esc(roleLabel)}</span></div>
+         ${user.role === 'seeker' ? `<a href="/seeker/dashboard">${esc(t('nav_dashboard_seeker'))}</a>` : ''}
+         ${user.role === 'company' ? `<a href="/company/dashboard">${esc(t('nav_dashboard_company'))}</a>` : ''}
+         ${user.role === 'admin' ? `<a href="/admin">${esc(t('nav_admin'))}</a>` : ''}
+         <a class="account-logout" href="/logout">${esc(t('nav_logout'))}</a>
+       </div></details>`
+    : `<details class="account-menu"><summary class="account-btn">${USER_ICON}<span>${esc(t('account_btn'))}</span><span class="caret" aria-hidden="true">▾</span></summary>
+       <div class="account-panel">
+         <div class="account-group">${esc(t('account_group_seekers'))}</div>
+         <a href="/login">${esc(t('nav_login_seeker'))}</a>
+         <a href="/register">${esc(t('nav_register_seeker'))}</a>
+         <div class="account-group">${esc(t('account_group_companies'))}</div>
+         <a href="/company/login">${esc(t('nav_login_company'))}</a>
+         <a href="/company/register">${esc(t('nav_register_company'))}</a>
+         <div class="account-group">${esc(t('account_group_admin'))}</div>
+         <a href="/admin/login">${esc(t('nav_login_admin'))}</a>
+       </div></details>`;
+  const nav = `<a href="/">${t('nav_home')}</a>
        <a href="/jobs">${t('nav_jobs')}</a>
-       ${user.role === 'seeker' ? `<a href="/seeker/dashboard">${t('nav_dashboard_seeker')}</a><a href="/seeker/cvs">${t('nav_cvs')}</a>` : ''}
-       ${user.role === 'company' ? `<a href="/company/dashboard">${t('nav_dashboard_company')}</a><a href="/company/jobs/new">${t('nav_post_job')}</a>` : ''}
-       ${user.role === 'admin' ? `<a href="/admin">${t('nav_admin')}</a>` : ''}
        <a href="/pricing">${t('nav_pricing')}</a>
-       <span class="who">${esc(user.name)} (${roleLabel})</span>
-       <a href="/logout">${t('nav_logout')}</a>
-       ${switchUrl ? `<a class="lang-switch" href="${esc(switchUrl)}">${esc(switchLabel)}</a>` : ''}`
-    : `<a href="/">${t('nav_home')}</a><a href="/jobs">${t('nav_jobs')}</a><a href="/pricing">${t('nav_pricing')}</a>
-       <a href="/login">${t('nav_login_seeker')}</a><a href="/company/login">${t('nav_login_company')}</a>
-       <a href="/register">${t('nav_register_seeker')}</a><a href="/company/register">${t('nav_register_company')}</a>
-       <a href="/admin/login">${t('nav_login_admin')}</a>
-       ${switchUrl ? `<a class="lang-switch" href="${esc(switchUrl)}">${esc(switchLabel)}</a>` : ''}`;
+       ${switchUrl ? `<a class="lang-switch" href="${esc(switchUrl)}">${esc(switchLabel)}</a>` : ''}
+       ${accountMenu}`;
   const hreflang = canonical ? `
 <link rel="alternate" hreflang="ar" href="${esc(canonical)}?lang=ar">
 <link rel="alternate" hreflang="en" href="${esc(canonical)}?lang=en">
@@ -111,9 +128,10 @@ function layout({ title, user, body, extraHead = '', meta = {}, lang = 'ar', swi
 <meta property="og:site_name" content="${esc(t('site_name'))}">
 ${canonical ? `<meta property="og:url" content="${esc(canonical)}"><link rel="canonical" href="${esc(canonical)}">` : ''}${hreflang}
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/style.css">${extraHead}</head>
+<meta name="theme-color" content="#04090f">
+<link rel="stylesheet" href="/style.v4.css">${extraHead}</head>
 <body><header><div class="wrap head">
-<a class="brand" href="/">${LOGO_SVG}<span class="brand-text">${esc(t('site_name'))}<small>${esc(t('site_tagline'))}</small></span></a>
+<a class="brand" href="/" lang="en" dir="ltr">${LOGO_SVG}<span class="brand-text">ABU DHABI JOBS<small>HIRING JOB IN ABU DHABI</small></span></a>
 <nav>${nav}</nav></div></header>
 <main class="wrap">${body}</main>
 <footer><div class="wrap foot">

@@ -25,7 +25,8 @@ const PORT = process.env.PORT || 3000;
 // On Render this is the onrender.com URL; set BASE_URL when a custom domain is added.
 const BASE_URL = (process.env.BASE_URL || 'https://hiring-job-in-abu-dhabi.onrender.com').replace(/\/$/, '');
 
-// Static assets with a 1-day cache (style.css changes ship with new deploys).
+// Static assets with a 1-day cache. Each redesign ships under a NEW stylesheet
+// filename (style.v4.css), so returning visitors never see a stale cached design.
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1d', immutable: true }));
 app.use(express.urlencoded({ extended: true }));
 app.use(session({
@@ -115,7 +116,7 @@ app.get('/', async (req, res) => {
     title: t('home_title'), user,
     meta: seo({ description: t('home_meta'), path: '/' }),
     body: `
-    <section class="hero"><h1>${v.esc(t('hero_title'))}</h1>
+    <section class="hero"><p class="hero-eyebrow">${v.esc(t('hero_eyebrow'))}</p><h1>${v.esc(t('hero_title'))}</h1>
     <p>${v.esc(t('hero_sub'))}</p>
     <form class="hero-search" method="get" action="/jobs">
       <input type="text" name="q" placeholder="${v.esc(t('search_ph'))}" aria-label="${v.esc(t('search_aria'))}">
@@ -675,7 +676,7 @@ app.get('/admin', requireRole('admin'), async (req, res) => {
     ${companies.map(co => `<tr><td>${v.esc(co.name)}</td><td>${v.esc(i18n.planLabel(co.plan, lang))}</td><td>${v.esc(co.plan_expires_at || '')}</td></tr>`).join('') || `<tr><td colspan="3">${v.esc(t('no_companies'))}</td></tr>`}</table>
     <h2>${v.esc(t('admin_jobs_title'))}</h2>
     <div class="table-wrap"><table><tr><th>${v.esc(t('apps_col_job'))}</th><th>${v.esc(t('apps_col_status'))}</th><th>${v.esc(t('admin_job_featured'))}</th><th>${v.esc(t('apps_col_action'))}</th></tr>
-    ${jobs.map(j => `<tr><td>${v.esc(j.title)}</td><td>${v.esc(i18n.jobStatusLabel(j.status, lang))}</td><td>${j.featured ? '⭐ ' + v.esc(t('admin_yes')) : v.esc(t('admin_no'))}</td><td><form method="post" action="/admin/jobs/${j.id}/feature" style="display:inline"><button class="btn btn-ghost" type="submit">${j.featured ? v.esc(t('unfeature_job')) : v.esc(t('feature_job'))}</button></form> <form method="post" action="/admin/jobs/${j.id}/delete" style="display:inline" onsubmit="return confirm('${v.esc(t('delete_job_confirm'))}')"><button class="btn btn-danger" type="submit">${v.esc(t('delete_job'))}</button></form></td></tr>`).join('') || `<tr><td colspan="4">${v.esc(t('no_jobs_yet'))}</td></tr>`}</table></div>
+    ${jobs.map(j => `<tr><td>${v.esc(j.title)}</td><td>${v.esc(i18n.jobStatusLabel(j.status, lang))}</td><td>${j.featured ? '◆ ' + v.esc(t('admin_yes')) : v.esc(t('admin_no'))}</td><td><form method="post" action="/admin/jobs/${j.id}/feature" style="display:inline"><button class="btn btn-ghost" type="submit">${j.featured ? v.esc(t('unfeature_job')) : v.esc(t('feature_job'))}</button></form> <form method="post" action="/admin/jobs/${j.id}/delete" style="display:inline" onsubmit="return confirm('${v.esc(t('delete_job_confirm'))}')"><button class="btn btn-danger" type="submit">${v.esc(t('delete_job'))}</button></form></td></tr>`).join('') || `<tr><td colspan="4">${v.esc(t('no_jobs_yet'))}</td></tr>`}</table></div>
     <h2>${v.esc(t('admin_seekers'))}</h2>
     <p>${seekers.map(s => v.esc(s.name) + ' (' + v.esc(s.email) + ')').join('<br>') || v.esc(t('no_seekers'))}</p>
     <h2>${v.esc(t('admin_apps_title'))} (${apps.length})</h2>
