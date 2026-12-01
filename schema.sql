@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('seeker','company','admin')),
+  phone TEXT DEFAULT '',
+  cv_url TEXT DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -22,6 +24,7 @@ CREATE TABLE IF NOT EXISTS companies (
   description TEXT DEFAULT '',
   plan TEXT NOT NULL DEFAULT 'free' CHECK (plan IN ('free','basic','unlimited')),
   plan_expires_at TIMESTAMPTZ,
+  status TEXT NOT NULL DEFAULT 'approved' CHECK (status IN ('pending','approved','rejected')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -37,6 +40,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   requirements TEXT DEFAULT '',
   benefits TEXT DEFAULT '',
   keywords TEXT DEFAULT '',
+  image_url TEXT DEFAULT '',
   featured BOOLEAN NOT NULL DEFAULT FALSE,
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -48,6 +52,8 @@ CREATE TABLE IF NOT EXISTS applications (
   seeker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   cv_id INTEGER REFERENCES cvs(id) ON DELETE SET NULL,
   cv_file TEXT DEFAULT '',
+  phone TEXT DEFAULT '',
+  experience TEXT DEFAULT '',
   message TEXT DEFAULT '',
   status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','reviewed','shortlisted','rejected','hired')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -114,3 +120,16 @@ CREATE TABLE IF NOT EXISTS job_alerts (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_unique ON job_alerts(email, field, area);
 CREATE INDEX IF NOT EXISTS idx_alerts_email ON job_alerts(email);
+
+-- v5 (additive): job image, seeker profile fields, company approval status,
+-- application contact fields. The ALTERs run on every boot via db.init(),
+-- so the live database gains the columns without touching existing rows.
+-- NOTE: companies.status defaults to 'approved' here so existing companies
+-- (already posting) stay approved; NEW companies are inserted as 'pending'
+-- by db.createCompany and must be approved by an admin before posting.
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS image_url TEXT DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS cv_url TEXT DEFAULT '';
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'approved' CHECK (status IN ('pending','approved','rejected'));
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS phone TEXT DEFAULT '';
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS experience TEXT DEFAULT '';

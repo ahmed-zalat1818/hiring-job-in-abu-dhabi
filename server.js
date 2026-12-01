@@ -45,6 +45,25 @@ const upload = multer({
   },
 });
 
+// Job images (v5): companies may attach one image when posting a job.
+// Images only, 5 MB max, stored in uploads/ under a safe unique name.
+const jobImageUpload = multer({
+  storage: multer.diskStorage({
+    destination: path.join(__dirname, 'uploads'),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase();
+      const safeExt = ['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(ext) ? ext : '.jpg';
+      cb(null, `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${safeExt}`);
+    },
+  }),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, f, cb) => {
+    const ok = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif']
+      .includes(f.mimetype);
+    cb(ok ? null : new Error('Job image must be an image file (PNG or JPG)'), ok);
+  },
+});
+
 const PLANS = {
   free: { price: 0, limit: 1 },
   basic: { price: 29, limit: 5 },
@@ -89,10 +108,16 @@ async function currentUser(req) {
   if (!req.session.userId) return null;
   return db.getUserById(req.session.userId);
 }
+// Role separation (v5): each role has its own pages. A visitor who is not
+// signed in is sent to THAT role's login page; a user signed in as a
+// different role is sent to their own dashboard instead.
+const ROLE_LOGIN = { seeker: '/login', company: '/company/login', admin: '/admin/login' };
+const ROLE_HOME = { seeker: '/seeker/dashboard', company: '/company/dashboard', admin: '/admin' };
 function requireRole(role) {
   return async (req, res, next) => {
     const u = await currentUser(req);
-    if (!u || u.role !== role) return res.redirect(role === 'admin' ? '/admin/login' : '/login');
+    if (!u) return res.redirect(ROLE_LOGIN[role] || '/login');
+    if (u.role !== role) return res.redirect(ROLE_HOME[u.role] || '/');
     req.user = u; next();
   };
 }
@@ -112,29 +137,33 @@ app.get('/', async (req, res) => {
   const nameOf = id => (companies.find(x => x.id === Number(id)) || {}).name || '';
   const alerted = req.query.alerted === '1';
   const alertDup = req.query.alerted === 'dup';
+  // Category counts for the reference-style category cards.
+  const fieldCount = f => jobs.filter(j => j.field === f).length;
+  const cats = i18n.FIELDS.map(f => `
+    <a class="cat" href="/jobs?field=${encodeURIComponent(f.value)}">${v.esc(f[i18n.normLang(lang)])}<small>${v.esc(i18n.jobsCountText(fieldCount(f.value), lang))}</small></a>`).join('');
   render(req, res, {
     title: t('home_title'), user,
     meta: seo({ description: t('home_meta'), path: '/' }),
     body: `
-    <section class="hero"><p class="hero-eyebrow">${v.esc(t('hero_eyebrow'))}</p><h1>${v.esc(t('hero_title'))}</h1>
+    <section class="hero"><h1>${v.esc(t('hero_title'))}</h1>
     <p>${v.esc(t('hero_sub'))}</p>
-    <form class="hero-search" method="get" action="/jobs">
-      <input type="text" name="q" placeholder="${v.esc(t('search_ph'))}" aria-label="${v.esc(t('search_aria'))}">
-      ${v.select(t('field_label'), 'field', v.fieldOptions(lang, t('all_label')))}
-      ${v.select(t('area_label'), 'area', v.areaOptions(lang, t('all_label')))}
-      <button class="btn" type="submit">${v.esc(t('search_btn'))}</button>
-    </form>
-    <div class="hero-actions"><a class="btn" href="/jobs">${v.esc(t('browse_all'))}</a> <a class="btn btn-ghost" href="/register">${v.esc(t('nav_register_seeker'))}</a> <a class="btn btn-ghost" href="/company/register">${v.esc(t('nav_register_company'))}</a></div></section>
-    ${v.adHtml(banner)}
     <div class="stats">
-      <div class="stat"><b>${c.jobs}</b><span>${v.esc(t('stats_open_jobs'))}</span></div>
-      <div class="stat"><b>${c.companies}</b><span>${v.esc(t('stats_companies'))}</span></div>
-      <div class="stat"><b>${c.seekers}</b><span>${v.esc(t('stats_seekers'))}</span></div>
-      <div class="stat"><b>${c.applications}</b><span>${v.esc(t('stats_applications'))}</span></div>
+      <div><b>${c.jobs}</b>${v.esc(t('stats_open_jobs'))}</div>
+      <div><b>${c.companies}</b>${v.esc(t('stats_companies'))}</div>
+      <div><b>${c.seekers}</b>${v.esc(t('stats_seekers'))}</div>
+      <div><b>${c.applications}</b>${v.esc(t('stats_applications'))}</div>
     </div>
-    ${featured.length ? `<div class="section-head"><h2>${v.esc(t('featured_title'))}</h2><a href="/jobs">${v.esc(t('view_all'))} ${lang === 'en' ? '→' : '←'}</a></div>${featured.map(j => v.jobCard(j, nameOf(j.company_id), lang)).join('')}` : ''}
-    <div class="section-head"><h2>${v.esc(t('latest_title'))}</h2><a href="/jobs">${v.esc(t('view_all'))} ${lang === 'en' ? '→' : '←'}</a></div>
-    ${latest.length ? latest.map(j => v.jobCard(j, nameOf(j.company_id), lang)).join('') : `<div class="card empty-state"><p>${v.esc(t('empty_home'))}</p><p><a class="btn" href="/company/register">${v.esc(t('nav_register_company'))}</a></p></div>`}
+    <form class="search" method="get" action="/jobs" role="search">
+      <input type="search" name="q" placeholder="${v.esc(t('search_ph'))}" aria-label="${v.esc(t('search_aria'))}">
+      <button class="btn" type="submit">${v.esc(t('search_btn'))}</button>
+    </form></section>
+    ${v.adHtml(banner)}
+    <section class="section"><div class="head-row"><div><h2>${v.esc(t('home_cats_title'))}</h2><p class="sub">${v.esc(t('home_cats_sub'))}</p></div></div>
+    <div class="cats">${cats}</div></section>
+    ${featured.length ? `<section class="section" style="padding-top:0"><div class="head-row"><div><h2>${v.esc(t('featured_title'))}</h2></div><a href="/jobs">${v.esc(t('view_all'))} ${lang === 'en' ? '→' : '←'}</a></div><div class="jobs">${featured.map(j => v.jobCard(j, nameOf(j.company_id), lang)).join('')}</div></section>` : ''}
+    <section class="section" style="padding-top:0"><div class="head-row"><div><h2>${v.esc(t('latest_title'))}</h2></div><a href="/jobs">${v.esc(t('view_all'))} ${lang === 'en' ? '→' : '←'}</a></div>
+    <div class="jobs">${latest.length ? latest.map(j => v.jobCard(j, nameOf(j.company_id), lang)).join('') : ''}</div>
+    ${latest.length ? '' : `<div class="card empty-state"><p>${v.esc(t('empty_home'))}</p><p><a class="btn" href="/company/register">${v.esc(t('nav_register_company'))}</a></p></div>`}</section>
     <section class="card alert-box" id="alerts"><h2>${v.esc(t('alerts_title'))}</h2>
     <p>${v.esc(t('alerts_text'))}</p>
     ${alerted ? `<div class="notice">${v.esc(t('alerts_ok'))}</div>` : ''}
@@ -162,21 +191,27 @@ app.get('/jobs', async (req, res) => {
   const between = (await db.listAds('between_jobs')).find(a => a.active);
   const cards = jobs.map((j, i) => v.jobCard(j, nameOf(j.company_id), lang) + (i === 1 ? v.adHtml(between) : '')).join('');
   const hasFilters = q || field || area || job_type;
+  const chips = [['', t('all_label')], ...i18n.FIELDS.map(f => [f.value, f[i18n.normLang(lang)]])].map(([val, label]) => {
+    const href = val ? `/jobs?field=${encodeURIComponent(val)}` : '/jobs';
+    return `<a class="chip" href="${v.esc(href)}" aria-pressed="${String(field) === String(val)}">${v.esc(label)}</a>`;
+  }).join('');
   render(req, res, {
     title: t('jobs_title'), user,
     meta: seo({ description: t('jobs_meta'), path: '/jobs' }),
     body: `
-    <h1>${v.esc(t('jobs_h1'))}</h1>
-    <form class="card filters" method="get" action="/jobs">
-      <label>${v.esc(t('search_btn'))}<input type="text" name="q" value="${v.esc(q)}" placeholder="${v.esc(t('search_ph'))}"></label>
-      ${v.select(t('field_label'), 'field', v.fieldOptions(lang, t('all_label')), field)}
-      ${v.select(t('area_label'), 'area', v.areaOptions(lang, t('all_label')), area)}
-      ${v.select(t('filter_jobtype'), 'job_type', [['', t('all_label')], ...v.jobTypeOptions(lang)], job_type)}
-      <label>${v.esc(t('filter_sort'))}<select name="sort">${v.sortOptions(lang).map(([val, label]) => `<option value="${val}" ${val === sort ? 'selected' : ''}>${v.esc(label)}</option>`).join('')}</select></label>
+    <section class="page-head"><div class="crumbs"><a href="/">${v.esc(t('nav_home'))}</a> / ${v.esc(t('jobs_title'))}</div>
+    <h1>${v.esc(t('jobs_h1'))}</h1><p>${v.esc(t('jobs_meta'))}</p></section>
+    <form class="toolbar" method="get" action="/jobs">
+      <input type="search" name="q" value="${v.esc(q)}" placeholder="${v.esc(t('search_ph'))}" aria-label="${v.esc(t('search_aria'))}">
+      ${v.bareSelect('field', v.fieldOptions(lang, t('all_label')), field, t('field_label'))}
+      ${v.bareSelect('area', v.areaOptions(lang, t('all_label')), area, t('area_label'))}
+      ${v.bareSelect('job_type', [['', t('all_label')], ...v.jobTypeOptions(lang)], job_type, t('filter_jobtype'))}
+      ${v.bareSelect('sort', v.sortOptions(lang), sort, t('filter_sort'))}
       <button class="btn" type="submit">${v.esc(t('search_btn'))}</button>
     </form>
-    <p class="result-count">${v.esc(i18n.jobsCountText(jobs.length, lang))}${hasFilters ? ' ' + v.esc(t('result_match')) : ''}</p>
-    ${jobs.length ? cards : `<div class="card empty-state"><p>${v.esc(t('empty_search'))}</p><p>${v.esc(t('empty_search_hint'))} <a href="/#alerts">${v.esc(t('alerts_title'))}</a>.</p>${hasFilters ? `<p><a class="btn btn-ghost" href="/jobs">${v.esc(t('view_all_jobs'))}</a></p>` : `<p><a class="btn" href="/company/register">${v.esc(t('post_job_btn'))}</a></p>`}</div>`}
+    <div class="chips">${chips}</div>
+    <p class="count">${v.esc(i18n.jobsCountText(jobs.length, lang))}${hasFilters ? ' ' + v.esc(t('result_match')) : ''}</p>
+    ${jobs.length ? `<div class="jobs">${cards}</div>` : `<div class="card empty-state"><p>${v.esc(t('empty_search'))}</p><p>${v.esc(t('empty_search_hint'))} <a href="/#alerts">${v.esc(t('alerts_title'))}</a>.</p>${hasFilters ? `<p><a class="btn btn-ghost" href="/jobs">${v.esc(t('view_all_jobs'))}</a></p>` : `<p><a class="btn" href="/company/register">${v.esc(t('post_job_btn'))}</a></p>`}</div>`}
   ` });
 });
 
@@ -216,6 +251,8 @@ app.get('/jobs/:id', async (req, res) => {
     <form class="card" method="post" action="/jobs/${job.id}/apply" enctype="multipart/form-data">
       ${cvs.length ? `<label>${v.esc(t('apply_choose_cv'))}<select name="cv_id"><option value="">${v.esc(t('apply_no_cv'))}</option>${cvs.map(c => `<option value="${c.id}">${v.esc(c.full_name)} — ${v.esc(c.title)}</option>`).join('')}</select></label>` : `<p>${v.esc(t('apply_no_cv_yet'))} <a href="/seeker/cvs/new">${v.esc(t('apply_create_cv'))}</a>.</p>`}
       <label>${v.esc(t('apply_upload'))}<input type="file" name="cv_file" accept=".pdf,image/*"></label>
+      ${v.input(t('apply_phone_label'), 'phone', user.phone || '', 'tel', true)}
+      <label>${v.esc(t('apply_exp_label'))}<select name="experience"><option value="">—</option>${[['none', t('exp_none')], ['lt1', t('exp_lt1')], ['1_3', t('exp_1_3')], ['gt3', t('exp_gt3')]].map(([val, label]) => `<option value="${v.esc(val)}">${v.esc(label)}</option>`).join('')}</select></label>
       ${v.textarea(t('apply_message'), 'message')}
       <button class="btn" type="submit">${v.esc(t('apply_submit'))}</button>
     </form>
@@ -228,8 +265,8 @@ app.get('/jobs/:id', async (req, res) => {
     ${company.phone ? `<p>${v.esc(t('company_phone'))}: <span dir="ltr">${v.esc(company.phone)}</span></p>` : ''}
     ${company.website ? `<p>${v.esc(t('company_website'))}: <a href="${v.esc(company.website)}" target="_blank" rel="noopener">${v.esc(company.website)}</a></p>` : ''}
     ${company.description ? `<p>${v.esc(company.description)}</p>` : ''}</div>` : '';
-  const section = (title, text) => text && String(text).trim()
-    ? `<h3>${v.esc(title)}</h3><p>${v.esc(text).replace(/\n/g, '<br>')}</p>` : '';
+  const section2 = (title, text) => text && String(text).trim()
+    ? `<h2>${v.esc(title)}</h2><p>${v.esc(text).replace(/\n/g, '<br>')}</p>` : '';
   const areaTxt = company && company.area ? i18n.areaLabel(company.area, lang) : 'Abu Dhabi';
   const jobMeta = lang === 'en'
     ? `${job.title} — ${company ? company.name : ''} in ${areaTxt}, ${v.jobTypeLabel(job.job_type, lang)}${job.salary ? ', ' + job.salary : ''}. Apply now on Abu Dhabi Jobs.`
@@ -242,28 +279,30 @@ app.get('/jobs/:id', async (req, res) => {
     }),
     extraHead: v.jobJsonLd(job, company ? company.name : '', BASE_URL),
     body: `
-    <div class="job-detail-head">
-      <div class="avatar" aria-hidden="true">${v.esc((company ? company.name : '').trim()[0] || '?')}</div>
-      <div>
-        <h1>${v.esc(job.title)} ${job.featured ? `<span class="badge-featured">${v.esc(t('featured_badge'))}</span>` : ''}</h1>
-        <p class="meta">${v.esc(company ? company.name : '')}${job.field ? ' • ' + v.esc(i18n.fieldLabel(job.field, lang)) : ''}${job.area ? ' • ' + v.esc(i18n.areaLabel(job.area, lang)) : ''} • ${v.esc(v.jobTypeLabel(job.job_type, lang))}${job.salary ? ' • ' + v.esc(job.salary) : ''} • ${v.esc(v.relDate(job.created_at, lang))}</p>
-      </div>
+    <div class="crumbs"><a href="/">${v.esc(t('nav_home'))}</a> / <a href="/jobs">${v.esc(t('jobs_title'))}</a> / ${v.esc(job.title)}</div>
+    ${job.image_url ? `<img class="job-image" src="${v.esc(job.image_url)}" alt="${v.esc(job.title)}">` : ''}
+    <div class="detail"><div>
+      <h1>${v.esc(job.title)} ${job.featured ? `<span class="badge-featured">${v.esc(t('featured_badge'))}</span>` : ''}</h1>
+      <div class="co">${v.esc(company ? company.name : '')}</div>
+      <div class="meta">${job.area ? `<span>${v.esc(i18n.areaLabel(job.area, lang))}</span>` : ''}${job.salary ? `<span>${v.esc(job.salary)}</span>` : ''}<span>${v.esc(v.jobTypeLabel(job.job_type, lang))}</span><span>${v.esc(v.relDate(job.created_at, lang))}</span></div>
+      ${section2(t('sec_description'), job.description)}
+      ${section2(t('sec_requirements'), job.requirements)}
+      ${section2(t('sec_benefits'), job.benefits)}
+      ${job.keywords ? `<p>${v.esc(t('keywords_label'))}: ${v.esc(job.keywords).split(',').map(k => `<span class="tag">${v.esc(k.trim())}</span>`).join('')}</p>` : ''}
+      ${companyCard}
+      ${applyForm}
     </div>
-    <div class="apply-actions">
+    <aside class="side"><dl>
+      <div><dt>${v.esc(t('area_label'))}</dt><dd>${v.esc(i18n.areaLabel(job.area, lang) || areaTxt)}</dd></div>
+      <div><dt>${v.esc(t('salary_label'))}</dt><dd>${v.esc(job.salary || '—')}</dd></div>
+      <div><dt>${v.esc(t('filter_jobtype'))}</dt><dd>${v.esc(v.jobTypeLabel(job.job_type, lang))}</dd></div>
+      <div><dt>${v.esc(t('company_name'))}</dt><dd>${v.esc(company ? company.name : '')}</dd></div></dl>
       ${liUrl ? `<a class="btn btn-li" href="${v.esc(liUrl)}" target="_blank" rel="noopener">${v.esc(t('apply_linkedin'))}</a>` : ''}
       ${waUrl ? `<a class="btn btn-wa" href="${v.esc(waUrl)}" target="_blank" rel="noopener">${v.esc(t('apply_whatsapp'))}</a>` : ''}
       <button class="btn btn-ghost" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('${jobUrl(job)}').then(()=>{this.textContent='${v.esc(t('copied'))}';}).catch(()=>{prompt('${v.esc(t('copy_prompt'))}', '${jobUrl(job)}');})">${v.esc(t('copy_link'))}</button>
-    </div>
-    <div class="card detail-section">
-      ${section(t('sec_description'), job.description)}
-      ${section(t('sec_requirements'), job.requirements)}
-      ${section(t('sec_benefits'), job.benefits)}
-      ${job.keywords ? `<p>${v.esc(t('keywords_label'))}: ${v.esc(job.keywords).split(',').map(k => `<span class="tag">${v.esc(k.trim())}</span>`).join('')}</p>` : ''}
-    </div>
-    ${companyCard}
+    </aside></div>
     ${v.adHtml(inside)}
-    ${applyForm}
-    ${related.length ? `<h2>${v.esc(t('related_title'))}</h2>${related.map(j => v.jobCard(j, nameOf(j.company_id), lang)).join('')}` : ''}
+    ${related.length ? `<h2>${v.esc(t('related_title'))}</h2><div class="jobs">${related.map(j => v.jobCard(j, nameOf(j.company_id), lang)).join('')}</div>` : ''}
   ` });
 });
 
@@ -272,10 +311,16 @@ app.post('/jobs/:id/apply', requireRole('seeker'), upload.single('cv_file'), asy
   const t = k => i18n.t(lang, k);
   const job = await db.getJobById(req.params.id);
   if (!job || job.status !== 'open') return res.status(404).send(errPage(req, req.user, t('err_job_unavailable')));
+  // A seeker cannot apply to the same job twice (v5).
+  if (await db.hasApplied(job.id, req.user.id)) {
+    return res.status(400).send(errPage(req, req.user, t('err_already_applied')));
+  }
   await db.createApplication({
     job_id: job.id, seeker_id: req.user.id,
     cv_id: req.body.cv_id ? Number(req.body.cv_id) : null,
     cv_file: req.file ? req.file.filename : '',
+    phone: (req.body.phone || req.user.phone || '').trim(),
+    experience: req.body.experience || '',
     message: req.body.message || '',
   });
   render(req, res, { title: t('applied_title'), user: req.user, body: `<div class="notice">${v.esc(t('applied_notice'))}</div><p><a class="btn" href="/seeker/dashboard">${v.esc(t('my_dashboard'))}</a></p>` });
@@ -305,6 +350,54 @@ app.get('/pricing', async (req, res) => {
     <div class="plans">${plans}</div>
     <p>${v.esc(t('pricing_summary'))}</p>
   ` });
+});
+
+// ---- public info pages (v5) ----
+async function infoPage(req, res, { titleKey, h1Key, metaKey, body }) {
+  const lang = langOf(req, res);
+  const t = k => i18n.t(lang, k);
+  render(req, res, {
+    title: t(titleKey), user: await currentUser(req),
+    meta: seo({ description: t(metaKey), path: req.path }),
+    body: `
+    <section class="page-head"><div class="crumbs"><a href="/">${v.esc(t('nav_home'))}</a> / ${v.esc(t(titleKey))}</div>
+    <h1>${v.esc(t(h1Key))}</h1></section>
+    <section class="wrap prose" style="padding-bottom:56px">${body}</section>
+  ` });
+}
+app.get('/about', async (req, res) => {
+  const lang = langOf(req, res);
+  const t = k => i18n.t(lang, k);
+  infoPage(req, res, { titleKey: 'about_title', h1Key: 'about_h1', metaKey: 'about_meta', body: `
+    <p>${v.esc(t('about_p1'))}</p>
+    <h2>${v.esc(t('about_how_title'))}</h2><p>${v.esc(t('about_how_p'))}</p>
+    <h2>${v.esc(t('about_note_title'))}</h2><p>${v.esc(t('about_note_p'))}</p>` });
+});
+app.get('/contact', async (req, res) => {
+  const lang = langOf(req, res);
+  const t = k => i18n.t(lang, k);
+  infoPage(req, res, { titleKey: 'contact_title', h1Key: 'contact_h1', metaKey: 'contact_meta', body: `
+    <p>${v.esc(t('contact_intro'))}</p>
+    <h2>${v.esc(t('contact_seeker_title'))}</h2><p>${v.esc(t('contact_seeker_text'))} <a href="/register">${v.esc(t('nav_register_seeker'))}</a>.</p>
+    <h2>${v.esc(t('contact_company_title'))}</h2><p>${v.esc(t('contact_company_text'))} <a href="/company/register">${v.esc(t('nav_register_company'))}</a>.</p>
+    <p>${v.esc(t('contact_note'))}</p>` });
+});
+app.get('/privacy', async (req, res) => {
+  const lang = langOf(req, res);
+  const t = k => i18n.t(lang, k);
+  infoPage(req, res, { titleKey: 'privacy_title', h1Key: 'privacy_h1', metaKey: 'privacy_meta', body: `
+    <h2>${v.esc(t('privacy_collect_title'))}</h2><p>${v.esc(t('privacy_collect_p'))}</p>
+    <h2>${v.esc(t('privacy_use_title'))}</h2><p>${v.esc(t('privacy_use_p'))}</p>
+    <h2>${v.esc(t('privacy_rights_title'))}</h2><p>${v.esc(t('privacy_rights_p'))}</p>` });
+});
+app.get('/terms', async (req, res) => {
+  const lang = langOf(req, res);
+  const t = k => i18n.t(lang, k);
+  infoPage(req, res, { titleKey: 'terms_title', h1Key: 'terms_h1', metaKey: 'terms_meta', body: `
+    <h2>${v.esc(t('terms_jobs_title'))}</h2><p>${v.esc(t('terms_jobs_p'))}</p>
+    <h2>${v.esc(t('terms_accounts_title'))}</h2><p>${v.esc(t('terms_accounts_p'))}</p>
+    <h2>${v.esc(t('terms_subs_title'))}</h2><p>${v.esc(t('terms_subs_p'))}</p>
+    <h2>${v.esc(t('terms_liability_title'))}</h2><p>${v.esc(t('terms_liability_p'))}</p>` });
 });
 
 // ---- auth pages ----
@@ -357,6 +450,7 @@ app.get('/register', async (req, res) => {
   <h1>${v.esc(t('register_seeker_title'))}</h1>
   <form class="card" method="post" action="/register">
     ${v.input(t('full_name'), 'name', '', 'text', true)}
+    ${v.input(t('apply_phone_label'), 'phone', '', 'tel', true)}
     ${v.input(t('email_label'), 'email', '', 'email', true)}
     ${v.input(t('password_label'), 'password', '', 'password', true)}
     <button class="btn" type="submit">${v.esc(t('create_account'))}</button>
@@ -366,8 +460,11 @@ app.get('/register', async (req, res) => {
 app.post('/register', async (req, res) => {
   const t = tOf(req, res);
   const email = (req.body.email || '').trim().toLowerCase();
+  const phone = (req.body.phone || '').trim();
+  if (!phone) return res.status(400).send(errPage(req, await currentUser(req), t('err_phone_required')));
+  if ((req.body.password || '').length < 8) return res.status(400).send(errPage(req, await currentUser(req), t('err_password_short')));
   if (await db.getUserByEmail(email)) return res.status(400).send(errPage(req, await currentUser(req), t('err_email_taken')));
-  const u = await db.createUser({ name: req.body.name, email, password_hash: await hashPw(req.body.password), role: 'seeker' });
+  const u = await db.createUser({ name: req.body.name, email, phone, password_hash: await hashPw(req.body.password), role: 'seeker' });
   req.session.userId = u.id;
   res.redirect('/seeker/dashboard');
 });
@@ -392,6 +489,7 @@ app.get('/company/register', async (req, res) => {
 app.post('/company/register', async (req, res) => {
   const t = tOf(req, res);
   const email = (req.body.email || '').trim().toLowerCase();
+  if ((req.body.password || '').length < 8) return res.status(400).send(errPage(req, await currentUser(req), t('err_password_short')));
   if (await db.getUserByEmail(email)) return res.status(400).send(errPage(req, await currentUser(req), t('err_email_taken')));
   const u = await db.createUser({ name: req.body.name, email, password_hash: await hashPw(req.body.password), role: 'company' });
   await db.createCompany({ user_id: u.id, name: req.body.company_name, field: req.body.field, area: req.body.area, phone: req.body.phone });
@@ -411,17 +509,47 @@ app.get('/seeker/dashboard', requireRole('seeker'), async (req, res) => {
   const jobs = await Promise.all([...savedIds].map(id => db.getJobById(id)));
   const appRows = await Promise.all(apps.map(async a => {
     const j = await db.getJobById(a.job_id);
-    return `<tr><td>${v.esc(j ? j.title : '')}</td><td>${v.esc(i18n.appStatusLabel(a.status, lang))}</td><td>${v.esc(a.created_at)}</td></tr>`;
+    const co = j && j.company_id ? await db.getCompanyById(j.company_id) : null;
+    return `<tr><td>${v.esc(j ? j.title : '')}</td><td>${v.esc(co ? co.name : '')}</td><td>${v.esc(j ? i18n.areaLabel(j.area, lang) : '')}</td><td>${v.esc(i18n.appStatusLabel(a.status, lang))}</td><td>${v.esc(a.created_at)}</td></tr>`;
   }));
   render(req, res, { title: t('seeker_dash_title'), user: req.user, body: `
     <h1>${v.esc(t('my_dashboard'))}</h1>
+    <p><a class="btn btn-ghost" href="/seeker/profile">${v.esc(t('edit_profile_btn'))}</a></p>
     <div class="stats"><div class="stat"><b>${apps.length}</b>${v.esc(t('my_apps'))}</div><div class="stat"><b>${savedIds.length}</b>${v.esc(t('saved_jobs'))}</div><div class="stat"><b>${cvs.length}</b>${v.esc(t('my_cvs'))}</div></div>
     <h2>${v.esc(t('my_apps'))}</h2>
-    <table><tr><th>${v.esc(t('apps_col_job'))}</th><th>${v.esc(t('apps_col_status'))}</th><th>${v.esc(t('apps_col_date'))}</th></tr>${appRows.join('') || `<tr><td colspan="3">${v.esc(t('no_apps'))}</td></tr>`}</table>
+    <table><tr><th>${v.esc(t('apps_col_job'))}</th><th>${v.esc(t('apps_col_company'))}</th><th>${v.esc(t('apps_col_location'))}</th><th>${v.esc(t('apps_col_status'))}</th><th>${v.esc(t('apps_col_date'))}</th></tr>${appRows.join('') || `<tr><td colspan="5">${v.esc(t('no_apps'))}</td></tr>`}</table>
     <h2>${v.esc(t('saved_jobs'))}</h2>
     ${jobs.filter(Boolean).map(j => v.jobCard(j, '', lang)).join('') || `<p>${v.esc(t('no_saved'))}</p>`}
     <p><a class="btn" href="/seeker/cvs">${v.esc(t('my_cvs_btn'))}</a></p>
   ` });
+});
+
+// ---- seeker profile (v5): edit name, phone, CV link ----
+app.get('/seeker/profile', requireRole('seeker'), async (req, res) => {
+  const lang = langOf(req, res);
+  const t = k => i18n.t(lang, k);
+  render(req, res, { title: t('profile_title'), user: req.user, body: `
+  <h1>${v.esc(t('profile_h1'))}</h1>
+  ${req.query.saved === '1' ? `<div class="notice">${v.esc(t('profile_saved'))}</div>` : ''}
+  <form class="card" method="post" action="/seeker/profile">
+    ${v.input(t('full_name'), 'name', req.user.name, 'text', true)}
+    ${v.input(t('apply_phone_label'), 'phone', req.user.phone || '', 'tel', true)}
+    ${v.input(t('cv_url_label'), 'cv_url', req.user.cv_url || '', 'url')}
+    <button class="btn" type="submit">${v.esc(t('update_btn'))}</button>
+  </form>
+  <p><a href="/seeker/dashboard">${v.esc(t('back_btn'))}</a></p>` });
+});
+
+app.post('/seeker/profile', requireRole('seeker'), async (req, res) => {
+  const t = tOf(req, res);
+  const phone = (req.body.phone || '').trim();
+  if (!phone) return res.status(400).send(errPage(req, req.user, t('err_phone_required')));
+  await db.updateUser(req.user.id, {
+    name: (req.body.name || req.user.name).trim(),
+    phone,
+    cv_url: (req.body.cv_url || '').trim(),
+  });
+  res.redirect('/seeker/profile?saved=1');
 });
 
 // ---- ATS CV builder ----
@@ -521,6 +649,7 @@ app.get('/company/dashboard', requireRole('company'), async (req, res) => {
   for (const j of jobs) apps.push(...(await db.listApplications({ jobId: j.id })));
   render(req, res, { title: t('company_dash_title'), user: req.user, body: `
     <h1>${v.esc(t('company_dash_h1'))} — ${v.esc(company.name)}</h1>
+    <p>${v.esc(t('company_status_label'))}: <strong>${v.esc(company.status === 'approved' ? t('status_approved') : company.status === 'rejected' ? t('status_rejected') : t('status_pending'))}</strong>${company.status === 'pending' ? ' — ' + v.esc(t('company_pending_msg')) : company.status === 'rejected' ? ' — ' + v.esc(t('company_rejected_msg')) : ''}</p>
     <div class="stats"><div class="stat"><b>${openCount} / ${limit === Infinity ? '∞' : limit}</b>${v.esc(t('open_jobs_limit'))}</div>
     <div class="stat"><b>${v.esc(i18n.planLabel(company.plan, lang))}</b>${v.esc(t('plan_label'))}</div>
     <div class="stat"><b>${apps.length}</b>${v.esc(t('applicants_count'))}</div></div>
@@ -541,9 +670,17 @@ app.get('/company/dashboard', requireRole('company'), async (req, res) => {
 app.get('/company/jobs/new', requireRole('company'), async (req, res) => {
   const lang = langOf(req, res);
   const t = k => i18n.t(lang, k);
+  const company = await db.getCompanyByUserId(req.user.id);
+  if (!company) return res.redirect('/company/register');
+  // A company cannot publish until an admin approves it (v5): the form is
+  // shown disabled with a clear message and a link to pricing.
+  const approved = company.status === 'approved';
+  const gateMsg = approved ? '' : (company.status === 'rejected' ? t('company_rejected_msg') : t('company_pending_msg'));
   render(req, res, { title: t('post_job_title'), user: req.user, body: `
   <h1>${v.esc(t('post_job_h1'))}</h1>
-  <form class="card" method="post" action="/company/jobs">
+  ${gateMsg ? `<div class="notice">${v.esc(gateMsg)}</div><p>${v.esc(t('post_job_disabled_note'))} <a href="/pricing">${v.esc(t('pricing_title'))}</a></p>` : ''}
+  <form class="card" method="post" action="/company/jobs" enctype="multipart/form-data">
+    <fieldset ${approved ? '' : 'disabled'} style="border:0;padding:0;margin:0;display:grid;gap:18px">
     ${v.input(t('job_title_label'), 'title', '', 'text', true)}
     ${v.select(t('field_label'), 'field', v.fieldOptions(lang, t('not_specified')))}
     ${v.select(t('area_label'), 'area', v.areaOptions(lang, t('not_specified')))}
@@ -553,20 +690,26 @@ app.get('/company/jobs/new', requireRole('company'), async (req, res) => {
     ${v.textarea(t('requirements_label'), 'requirements')}
     ${v.textarea(t('benefits_label'), 'benefits')}
     ${v.input(t('keywords_ph'), 'keywords')}
+    <label>${v.esc(t('job_image_label'))}<input type="file" name="job_image" accept="image/*"><span class="hint">${v.esc(t('job_image_hint'))}</span></label>
     <label class="checkbox"><input type="checkbox" name="featured"> ${v.esc(t('featured_check'))}</label>
     <button class="btn" type="submit">${v.esc(t('publish_btn'))}</button>
+    </fieldset>
   </form>` });
 });
 
-app.post('/company/jobs', requireRole('company'), async (req, res) => {
+app.post('/company/jobs', requireRole('company'), jobImageUpload.single('job_image'), async (req, res) => {
   const t = tOf(req, res);
   const company = await db.getCompanyByUserId(req.user.id);
   if (!company) return res.redirect('/company/register');
+  if (company.status !== 'approved') {
+    return res.status(403).send(errPage(req, req.user, company.status === 'rejected' ? t('company_rejected_msg') : t('company_pending_msg')));
+  }
   const count = await db.countJobsByCompany(company.id);
   if (count >= planLimit(company)) {
     return res.status(403).send(errPage(req, req.user, t('err_plan_limit')));
   }
-  const job = await db.createJob({ company_id: company.id, ...req.body, featured: req.body.featured === 'on' });
+  const imageUrl = req.file ? `/uploads/${req.file.filename}` : '';
+  const job = await db.createJob({ company_id: company.id, ...req.body, featured: req.body.featured === 'on', image_url: imageUrl });
   res.redirect(`/jobs/${job.id}`);
 });
 
@@ -581,13 +724,15 @@ app.get('/company/jobs/:id/applicants', requireRole('company'), async (req, res)
     const s = await db.getUserById(a.seeker_id);
     const cv = a.cv_id ? await db.getCvById(a.cv_id) : null;
     return `<tr><td>${v.esc(s ? s.name : '')}<br>${v.esc(s ? s.email : '')}</td>
-      <td>${cv ? v.esc(cv.full_name) + ' — ' + v.esc(cv.title) : (a.cv_file ? v.esc(t('uploaded_cv')) + ': ' + v.esc(a.cv_file) : '—')}</td>
+      <td>${v.esc(a.phone || (s ? s.phone : '') || '—')}</td>
+      <td>${v.esc(a.experience || '—')}</td>
+      <td>${cv ? v.esc(cv.full_name) + ' — ' + v.esc(cv.title) : (a.cv_file ? v.esc(t('uploaded_cv')) + ': ' + v.esc(a.cv_file) : (s && s.cv_url ? `<a href="${v.esc(s.cv_url)}" target="_blank" rel="noopener">${v.esc(t('cv_url_label'))}</a>` : '—'))}</td>
       <td>${v.esc(a.message)}</td><td>${v.esc(i18n.appStatusLabel(a.status, lang))}</td>
       <td><form method="post" action="/admin/applications/${a.id}/status" style="display:inline"><select name="status">${v.appStatusOptions(lang).map(([val, label]) => `<option value="${val}" ${val === a.status ? 'selected' : ''}>${v.esc(label)}</option>`).join('')}</select><button class="btn btn-ghost" type="submit">${v.esc(t('update_btn'))}</button></form></td></tr>`;
   }));
   render(req, res, { title: t('applicants_title'), user: req.user, body: `
     <h1>${v.esc(t('applicants_title'))} — ${v.esc(job.title)}</h1>
-    <table><tr><th>${v.esc(t('apps_col_applicant'))}</th><th>${v.esc(t('apps_col_cv'))}</th><th>${v.esc(t('apps_col_message'))}</th><th>${v.esc(t('apps_col_status'))}</th><th>${v.esc(t('apps_col_action'))}</th></tr>${rows.join('') || `<tr><td colspan="5">${v.esc(t('no_applicants'))}</td></tr>`}</table>
+    <table><tr><th>${v.esc(t('apps_col_applicant'))}</th><th>${v.esc(t('apply_phone_label'))}</th><th>${v.esc(t('apply_exp_label'))}</th><th>${v.esc(t('apps_col_cv'))}</th><th>${v.esc(t('apps_col_message'))}</th><th>${v.esc(t('apps_col_status'))}</th><th>${v.esc(t('apps_col_action'))}</th></tr>${rows.join('') || `<tr><td colspan="7">${v.esc(t('no_applicants'))}</td></tr>`}</table>
     <p><a href="/company/dashboard">${v.esc(t('back_company_dash'))}</a></p>` });
 });
 
@@ -672,8 +817,16 @@ app.get('/admin', requireRole('admin'), async (req, res) => {
     <p><a class="btn" href="/admin/ads">${v.esc(t('admin_ads_manage'))}</a></p>
     ${ads.map(a => `<div class="card">${v.esc(i18n.adSlotLabel(a.slot, lang))} — <strong>${v.esc(a.title)}</strong> (${a.active ? v.esc(t('ads_active')) : v.esc(t('ads_paused'))})</div>`).join('') || `<p>${v.esc(t('no_ads'))}</p>`}
     <h2>${v.esc(t('admin_companies'))}</h2>
-    <table><tr><th>${v.esc(t('admin_sub_company'))}</th><th>${v.esc(t('plan_label'))}</th><th>${v.esc(t('admin_comp_expires'))}</th></tr>
-    ${companies.map(co => `<tr><td>${v.esc(co.name)}</td><td>${v.esc(i18n.planLabel(co.plan, lang))}</td><td>${v.esc(co.plan_expires_at || '')}</td></tr>`).join('') || `<tr><td colspan="3">${v.esc(t('no_companies'))}</td></tr>`}</table>
+    <table><tr><th>${v.esc(t('admin_sub_company'))}</th><th>${v.esc(t('plan_label'))}</th><th>${v.esc(t('admin_comp_expires'))}</th><th>${v.esc(t('company_status_label'))}</th><th>${v.esc(t('apps_col_action'))}</th></tr>
+    ${companies.map(co => {
+      const st = co.status || 'approved';
+      const stLabel = st === 'approved' ? t('status_approved') : st === 'rejected' ? t('status_rejected') : t('status_pending');
+      const actions = st === 'pending'
+        ? `<form method="post" action="/admin/companies/${co.id}/approve" style="display:inline"><button class="btn" type="submit">${v.esc(t('admin_approve_btn'))}</button></form>
+           <form method="post" action="/admin/companies/${co.id}/reject" style="display:inline"><button class="btn btn-danger" type="submit">${v.esc(t('admin_reject_btn'))}</button></form>`
+        : '—';
+      return `<tr><td>${v.esc(co.name)}</td><td>${v.esc(i18n.planLabel(co.plan, lang))}</td><td>${v.esc(co.plan_expires_at || '')}</td><td>${v.esc(stLabel)}</td><td>${actions}</td></tr>`;
+    }).join('') || `<tr><td colspan="5">${v.esc(t('no_companies'))}</td></tr>`}</table>
     <h2>${v.esc(t('admin_jobs_title'))}</h2>
     <div class="table-wrap"><table><tr><th>${v.esc(t('apps_col_job'))}</th><th>${v.esc(t('apps_col_status'))}</th><th>${v.esc(t('admin_job_featured'))}</th><th>${v.esc(t('apps_col_action'))}</th></tr>
     ${jobs.map(j => `<tr><td>${v.esc(j.title)}</td><td>${v.esc(i18n.jobStatusLabel(j.status, lang))}</td><td>${j.featured ? '◆ ' + v.esc(t('admin_yes')) : v.esc(t('admin_no'))}</td><td><form method="post" action="/admin/jobs/${j.id}/feature" style="display:inline"><button class="btn btn-ghost" type="submit">${j.featured ? v.esc(t('unfeature_job')) : v.esc(t('feature_job'))}</button></form> <form method="post" action="/admin/jobs/${j.id}/delete" style="display:inline" onsubmit="return confirm('${v.esc(t('delete_job_confirm'))}')"><button class="btn btn-danger" type="submit">${v.esc(t('delete_job'))}</button></form></td></tr>`).join('') || `<tr><td colspan="4">${v.esc(t('no_jobs_yet'))}</td></tr>`}</table></div>
@@ -718,6 +871,14 @@ app.post('/admin/ads/:id/toggle', requireRole('admin'), async (req, res) => {
   await db.toggleAd(req.params.id); res.redirect('/admin/ads');
 });
 
+app.post('/admin/companies/:id/approve', requireRole('admin'), async (req, res) => {
+  await db.updateCompanyStatus(req.params.id, 'approved');
+  res.redirect('/admin');
+});
+app.post('/admin/companies/:id/reject', requireRole('admin'), async (req, res) => {
+  await db.updateCompanyStatus(req.params.id, 'rejected');
+  res.redirect('/admin');
+});
 app.post('/admin/subscriptions/:id/approve', requireRole('admin'), async (req, res) => {
   const r = await db.updateSubscriptionRequest(req.params.id, 'approved');
   if (r) {
@@ -777,6 +938,19 @@ app.get('/uploads/:file', (req, res) => {
   const f = path.join(__dirname, 'uploads', path.basename(req.params.file));
   if (fs.existsSync(f)) return res.sendFile(f);
   res.status(404).send('Not found');
+});
+
+// 404 page (v5) — every unknown path, in both languages.
+app.use(async (req, res) => {
+  const lang = langOf(req, res);
+  const t = k => i18n.t(lang, k);
+  res.status(404).send(v.layout({
+    title: t('not_found_title'), user: await currentUser(req), lang,
+    switchUrl: i18n.switchUrl(req, lang === 'ar' ? 'en' : 'ar'),
+    meta: { description: t('not_found_p'), canonical: BASE_URL + req.path, ogType: 'website' },
+    body: `<section class="page-head"><h1>${v.esc(t('not_found_h1'))}</h1><p>${v.esc(t('not_found_p'))}</p></section>
+    <p><a class="btn" href="/">${v.esc(t('nav_home'))}</a> <a class="btn btn-ghost" href="/jobs">${v.esc(t('nav_jobs'))}</a></p>`,
+  }));
 });
 
 app.use((err, req, res, _next) => {

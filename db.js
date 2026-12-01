@@ -63,14 +63,27 @@ async function getUserById(id) {
   }
   return mem.users.find(u => u.id === Number(id)) || null;
 }
-async function createUser({ name, email, password_hash, role }) {
+async function createUser({ name, email, password_hash, role, phone, cv_url }) {
   if (usePg) {
     const r = await pool.query(
-      'INSERT INTO users(name,email,password_hash,role) VALUES($1,$2,$3,$4) RETURNING *',
-      [name, email, password_hash, role]);
+      'INSERT INTO users(name,email,password_hash,role,phone,cv_url) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',
+      [name, email, password_hash, role, phone || '', cv_url || '']);
     return r.rows[0];
   }
-  return memInsert('users', { name, email, password_hash, role });
+  return memInsert('users', { name, email, password_hash, role, phone: phone || '', cv_url: cv_url || '' });
+}
+// Update a user's profile fields (name, phone, cv_url). Additive-safe.
+async function updateUser(id, fields) {
+  if (usePg) {
+    const keys = Object.keys(fields);
+    const set = keys.map((k, i) => `${k}=$${i + 1}`).join(', ');
+    const r = await pool.query(`UPDATE users SET ${set} WHERE id=$${keys.length + 1} RETURNING *`,
+      [...Object.values(fields), id]);
+    return r.rows[0];
+  }
+  const u = mem.users.find(x => x.id === Number(id));
+  if (u) Object.assign(u, fields);
+  return u;
 }
 async function listUsers(role) {
   if (usePg) {
@@ -100,12 +113,25 @@ async function getCompanyById(id) {
 async function createCompany(c) {
   if (usePg) {
     const r = await pool.query(
-      `INSERT INTO companies(user_id,name,field,area,phone,website,description,plan)
-       VALUES($1,$2,$3,$4,$5,$6,$7,'free') RETURNING *`,
+      `INSERT INTO companies(user_id,name,field,area,phone,website,description,plan,status)
+       VALUES($1,$2,$3,$4,$5,$6,$7,'free','pending') RETURNING *`,
       [c.user_id, c.name, c.field || '', c.area || '', c.phone || '', c.website || '', c.description || '']);
     return r.rows[0];
   }
-  return memInsert('companies', { ...c, plan: 'free', plan_expires_at: null });
+  return memInsert('companies', { ...c, plan: 'free', plan_expires_at: null, status: 'pending' });
+}
+// Admin approval workflow for companies (v5): pending -> approved/rejected.
+// Existing companies are 'approved' (see schema.sql ALTER default).
+async function updateCompanyStatus(id, status) {
+  if (usePg) {
+    const r = await pool.query(
+      'UPDATE companies SET status=$1 WHERE id=$2 RETURNING *',
+      [status, id]);
+    return r.rows[0];
+  }
+  const c = mem.companies.find(x => x.id === Number(id));
+  if (c) c.status = status;
+  return c;
 }
 async function listCompanies() {
   if (usePg) {
@@ -167,12 +193,12 @@ async function getJobById(id) {
 async function createJob(j) {
   if (usePg) {
     const r = await pool.query(
-      `INSERT INTO jobs(company_id,title,field,area,job_type,salary,description,requirements,benefits,keywords,featured)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-      [j.company_id, j.title, j.field, j.area, j.job_type, j.salary || '', j.description || '', j.requirements || '', j.benefits || '', j.keywords || '', !!j.featured]);
+      `INSERT INTO jobs(company_id,title,field,area,job_type,salary,description,requirements,benefits,keywords,featured,image_url)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+      [j.company_id, j.title, j.field, j.area, j.job_type, j.salary || '', j.description || '', j.requirements || '', j.benefits || '', j.keywords || '', !!j.featured, j.image_url || '']);
     return r.rows[0];
   }
-  return memInsert('jobs', { ...j, featured: !!j.featured, status: 'open' });
+  return memInsert('jobs', { ...j, featured: !!j.featured, status: 'open', image_url: j.image_url || '' });
 }
 async function updateJob(id, fields) {
   if (usePg) {
@@ -202,11 +228,20 @@ async function countJobsByCompany(companyId) {
 async function createApplication(a) {
   if (usePg) {
     const r = await pool.query(
-      'INSERT INTO applications(job_id,seeker_id,cv_id,cv_file,message) VALUES($1,$2,$3,$4,$5) RETURNING *',
-      [a.job_id, a.seeker_id, a.cv_id || null, a.cv_file || '', a.message || '']);
+      'INSERT INTO applications(job_id,seeker_id,cv_id,cv_file,phone,experience,message) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',
+      [a.job_id, a.seeker_id, a.cv_id || null, a.cv_file || '', a.phone || '', a.experience || '', a.message || '']);
     return r.rows[0];
   }
-  return memInsert('applications', { ...a, status: 'new' });
+  return memInsert('applications', { ...a, status: 'new', phone: a.phone || '', experience: a.experience || '' });
+}
+// A seeker may apply to a given job only once (v5). Enforced in the route
+// (no DB unique index, so an existing database with duplicates can still boot).
+async function hasApplied(jobId, seekerId) {
+  if (usePg) {
+    const r = await pool.query('SELECT id FROM applications WHERE job_id=$1 AND seeker_id=$2 LIMIT 1', [jobId, seekerId]);
+    return r.rows.length > 0;
+  }
+  return mem.applications.some(a => a.job_id === Number(jobId) && a.seeker_id === Number(seekerId));
 }
 async function listApplications({ jobId, seekerId } = {}) {
   if (usePg) {
@@ -389,10 +424,10 @@ async function counts() {
 }
 
 module.exports = {
-  usePg, init, getUserByEmail, getUserById, createUser, listUsers,
-  getCompanyByUserId, getCompanyById, createCompany, listCompanies, updateCompanyPlan,
+  usePg, init, getUserByEmail, getUserById, createUser, updateUser, listUsers,
+  getCompanyByUserId, getCompanyById, createCompany, listCompanies, updateCompanyPlan, updateCompanyStatus,
   listJobs, getJobById, createJob, updateJob, deleteJob, countJobsByCompany,
-  createApplication, listApplications, updateApplicationStatus,
+  createApplication, hasApplied, listApplications, updateApplicationStatus,
   saveJob, listSavedJobs,
   createCv, listCvs, getCvById, deleteCv,
   createSubscriptionRequest, listSubscriptionRequests, updateSubscriptionRequest,
