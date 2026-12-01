@@ -164,15 +164,17 @@ h3 { font-size: 1.15rem; font-weight: 800; margin: .2em 0 .4em; }
 .btn[disabled] { opacity: .6; cursor: wait; }
 .apply-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0; }
 
-/* ---- hero (reference .hero, as a rounded navy panel inside the wrap) ---- */
+/* ---- hero (reference .hero): FULL-BLEED navy section, edge to edge.
+   The hero is rendered OUTSIDE <main class="wrap"> (see views.js layout),
+   so the section spans the full viewport width; only its inner .wrap
+   constrains the content. No border-radius, no side margins. ---- */
 .hero {
   background: var(--night); color: #F1ECE2;
-  padding: 56px 40px 64px; border-radius: 18px; margin-bottom: 28px;
-  box-shadow: var(--shadow);
+  padding: 64px 0 80px;
 }
 .hero h1 {
-  font-size: clamp(2rem, 5vw, 3.2rem); font-weight: 900;
-  margin: 0 0 14px; max-width: 22ch; color: #F1ECE2;
+  font-size: clamp(2rem, 5vw, 3.4rem); font-weight: 900;
+  margin: 0 0 14px; max-width: 20ch; color: #F1ECE2;
 }
 .hero p { color: #B9C2CE; margin: 0 0 28px; max-width: 56ch; font-size: 1.05rem; }
 /* stats row inside the hero (reference .stats): plain flex row, amber numbers */
@@ -192,6 +194,15 @@ h3 { font-size: 1.15rem; font-weight: 800; margin: .2em 0 .4em; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 .hero-actions .btn-ghost { border-color: #2A3B54; color: #F1ECE2; }
 .hero-actions .btn-ghost:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+
+/* ---- navy follow panel (reference home panel, below latest jobs) ---- */
+.follow-panel {
+  background: var(--night); color: #F1ECE2; border-radius: 18px;
+  padding: 32px; display: grid; gap: 14px;
+}
+.follow-panel h2 { margin: 0; color: #F1ECE2; }
+.follow-panel p { margin: 0; color: #B9C2CE; }
+.follow-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 
 /* ---- page heading (reference .page-head) ---- */
 .page-head { padding: 12px 0 20px; }
@@ -433,7 +444,7 @@ footer.bottom .wrap { display: flex; justify-content: space-between; gap: 16px; 
   .job .btn { width: 100%; grid-column: 1 / -1; }
   .top .wrap { height: auto; padding-top: 10px; padding-bottom: 10px; flex-direction: column; align-items: flex-start; }
   .nav a { padding: 6px 10px; font-size: .9rem; }
-  .hero { padding: 44px 22px 56px; }
+  .hero { padding: 44px 0 56px; }
   .stat + .stat { border-inline-start: none; border-top: 1px solid var(--line); }
   .account-panel { min-width: 250px; }
   h1 { font-size: 1.55rem; }
