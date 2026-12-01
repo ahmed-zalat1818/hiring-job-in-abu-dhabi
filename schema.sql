@@ -1,7 +1,6 @@
 -- Hiring Job in Abu Dhabi — Postgres schema
 -- Run automatically on boot (CREATE TABLE IF NOT EXISTS) and/or manually:
 --   psql "$DATABASE_URL" -f schema.sql
-
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,
@@ -10,7 +9,6 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL CHECK (role IN ('seeker','company','admin')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
 CREATE TABLE IF NOT EXISTS companies (
   id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -24,7 +22,6 @@ CREATE TABLE IF NOT EXISTS companies (
   plan_expires_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
 CREATE TABLE IF NOT EXISTS jobs (
   id SERIAL PRIMARY KEY,
   company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
@@ -35,48 +32,42 @@ CREATE TABLE IF NOT EXISTS jobs (
   salary TEXT DEFAULT '',
   description TEXT DEFAULT '',
   requirements TEXT DEFAULT '',
-  benefits TEXT DEFAULT '',
-  keywords TEXT DEFAULT '',
-  featured BOOLEAN NOT NULL DEFAULT FALSE,
-  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
-CREATE TABLE IF NOT EXISTS applications (
-  id SERIAL PRIMARY KEY,
-  job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-  seeker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  cv_id INTEGER REFERENCES cvs(id) ON DELETE SET NULL,
-  cv_file TEXT DEFAULT '',
-  message TEXT DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','reviewed','shortlisted','rejected','hired')),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE TABLE IF NOT EXISTS saved_jobs (
-  id SERIAL PRIMARY KEY,
-  seeker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  UNIQUE (seeker_id, job_id)
-);
-
 CREATE TABLE IF NOT EXISTS cvs (
   id SERIAL PRIMARY KEY,
-  seeker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  full_name TEXT NOT NULL DEFAULT '',
-  title TEXT DEFAULT '',
-  email TEXT DEFAULT '',
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL DEFAULT '',
+  full_name TEXT DEFAULT '',
   phone TEXT DEFAULT '',
+  email TEXT DEFAULT '',
   area TEXT DEFAULT '',
+  field TEXT DEFAULT '',
   summary TEXT DEFAULT '',
   skills TEXT DEFAULT '',
   experience TEXT DEFAULT '',
   education TEXT DEFAULT '',
   languages TEXT DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS applications (
+  id SERIAL PRIMARY KEY,
+  job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  seeker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  cv_id INTEGER NOT NULL REFERENCES cvs(id) ON DELETE SET NULL,
+  cover_note TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','reviewed','accepted','rejected')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
+CREATE TABLE IF NOT EXISTS saved_jobs (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (user_id, job_id)
+);
 CREATE TABLE IF NOT EXISTS subscription_requests (
   id SERIAL PRIMARY KEY,
   company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
@@ -84,20 +75,18 @@ CREATE TABLE IF NOT EXISTS subscription_requests (
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
 CREATE TABLE IF NOT EXISTS ads (
   id SERIAL PRIMARY KEY,
-  slot TEXT NOT NULL CHECK (slot IN ('banner','between_jobs','inside_job')),
+  slot TEXT NOT NULL CHECK (slot IN ('hero','between','inside')),
   title TEXT NOT NULL DEFAULT '',
-  content TEXT DEFAULT '',
+  body TEXT DEFAULT '',
   link TEXT DEFAULT '',
-  active BOOLEAN NOT NULL DEFAULT TRUE,
+  image TEXT DEFAULT '',
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
-CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
 CREATE INDEX IF NOT EXISTS idx_jobs_field ON jobs(field);
 CREATE INDEX IF NOT EXISTS idx_jobs_area ON jobs(area);
+CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_applications_job ON applications(job_id);
 CREATE INDEX IF NOT EXISTS idx_applications_seeker ON applications(seeker_id);
-CREATE INDEX IF NOT EXISTS idx_cvs_seeker ON cvs(seeker_id);
